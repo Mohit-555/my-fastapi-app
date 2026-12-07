@@ -22,6 +22,7 @@ from app.services.scheduler import scheduler
 from app.services.redis_service import redis_service
 from app.services.database_service import db_service
 from app.services.alert_processor import alert_processor
+from app.services.mqtt_service import mqtt_service
 from app.limiter import limiter
 from slowapi.errors import RateLimitExceeded
 from contextlib import asynccontextmanager
@@ -99,8 +100,10 @@ async def lifespan(app: FastAPI):
     await db_service.initialize()
     scheduler.start()
     alert_processor_task = asyncio.create_task(alert_processor.start())
+    mqtt_service.start()  # no-op unless MQTT_ENABLED
     yield
     # Shutdown
+    await mqtt_service.stop()
     await alert_processor.stop()
     await alert_processor_task
     await scheduler.stop()

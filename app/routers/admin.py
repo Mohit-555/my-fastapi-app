@@ -34,6 +34,13 @@ from app.rbac_defaults import ensure_default_menus
 router = APIRouter(prefix="/admin", tags=["Admin — User Management & RBAC"])
 
 
+@router.get("/mqtt/status")
+def get_mqtt_status():
+    """Read-only MQTT ingestion status (counters reset on restart)."""
+    from app.services.mqtt_service import mqtt_service  # lazy: keeps admin import light
+    return {"status": True, "message": "Success", "data": mqtt_service.status()}
+
+
 # ── Helper ────────────────────────────────────────────────────────────────────
 
 def _build_user_detail(user: User) -> UserDetailResponse:

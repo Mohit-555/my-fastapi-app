@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Dict, Optional
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +52,26 @@ class Settings(BaseSettings):
     MTLS_VERIFY_HEADER: str = "X-SSL-Client-Verify"   # nginx sets this to "SUCCESS" on a valid client cert
     MTLS_CN_HEADER: str = "X-SSL-Client-CN"            # nginx sets this to the certificate's Common Name
 
+    # MQTT ingestion (see deployment/mqtt.md)
+    MQTT_ENABLED: bool = False
+    MQTT_HOST: str = ""
+    MQTT_PORT: int = 1883
+    MQTT_USERNAME: Optional[str] = None
+    MQTT_PASSWORD: Optional[str] = None
+    MQTT_TLS: bool = False
+    MQTT_TLS_CA_CERT: Optional[str] = None       # path; None = system CA store
+    MQTT_TLS_CLIENT_CERT: Optional[str] = None   # path, for broker-side mTLS
+    MQTT_TLS_CLIENT_KEY: Optional[str] = None
+    MQTT_CLIENT_ID: str = "rdpms-backend"        # fixed id => persistent session
+    # must contain {stngw_id} and {kind} exactly once each
+    MQTT_TOPIC_TEMPLATE: str = "rdpms/{stngw_id}/{kind}"
+    # optional JSON renaming a kind in the topic, e.g. {"fixed": "parameters/fixed"}
+    MQTT_KIND_NAMES: Dict[str, str] = {}
+    MQTT_QOS: int = 1
+    # shared-subscription group; only needed with more than one backend instance
+    MQTT_SHARED_GROUP: str = ""
+    MQTT_MAX_PAYLOAD_BYTES: int = 2_000_000
+
     @property
     def database_url(self) -> str:
         # Fix postgres:// -> postgresql:// for SQLAlchemy
@@ -94,6 +114,19 @@ def validate_security_settings() -> None:
         warnings.append(
             "SMMS_API_KEY is unset/placeholder — SMMS integration endpoints will reject requests"
         )
+
+    if settings.MQTT_ENABLED:
+        if not (settings.MQTT_HOST or "").strip():
+            errors.append("MQTT_ENABLED is true but MQTT_HOST is not set")
+        if settings.MQTT_QOS not in (0, 1, 2):
+            errors.append("MQTT_QOS must be 0, 1 or 2")
+        from app.services.mqtt_service import validate_topic_config  # lazy: avoids import cycle
+        errors.extend(validate_topic_config(settings.MQTT_TOPIC_TEMPLATE, settings.MQTT_KIND_NAMES))
+        if not settings.MQTT_USERNAME and not settings.MQTT_TLS_CLIENT_CERT:
+            warnings.append(
+                "MQTT is enabled without credentials or a client certificate — "
+                "make sure the broker restricts who may publish to the ingestion topics"
+            )
 
     for w in warnings:
         print(f"WARNING: {w}")

@@ -46,6 +46,8 @@ rdpms_frontend/
 standalone/
 frontend_png/
 alert/
+certificates/
+Certificates/
 MOBILE_APP_*.md
 RDPMS_ENGINEERING_NOTES/
 RDPMS_API.postman_collection.json
