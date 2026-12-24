@@ -212,8 +212,11 @@ class ConnectionManager:
                 await pubsub.subscribe(WS_CHANNEL)
                 delay = 1
                 logger.info(f"WebSocket Pub/Sub relay subscribed to {WS_CHANNEL}")
-                async for item in pubsub.listen():
-                    if item.get("type") != "message":
+                while True:
+                    # Poll with a timeout: listen() blocks on the socket and trips the
+                    # client's socket_timeout whenever the channel is idle.
+                    item = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
+                    if item is None or item.get("type") != "message":
                         continue
                     try:
                         payload = json.loads(item["data"])
