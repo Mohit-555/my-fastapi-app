@@ -169,7 +169,7 @@ def setup_test_data():
     db.add_all([a1, a2])
     db.commit()
 
-    # Active alert for a2 (Failure alert)
+    # Active alert for a2 (Failure alert) + cleared historical alert for a2
     alert = AlertEvent(
         id=1,
         station_id=20,
@@ -181,7 +181,18 @@ def setup_test_data():
         cause="Motor Current Exceeded",
         alert_time=datetime.now(UTC),
     )
-    db.add(alert)
+    cleared_alert = AlertEvent(
+        id=2,
+        station_id=20,
+        asset_id=1002,
+        asset_no="PT-201",
+        asset_type_hex="01",
+        alert_type="Predictive",
+        alert_status="Cleared",
+        cause="Stroke Time Drift",
+        alert_time=datetime.now(UTC),
+    )
+    db.add_all([alert, cleared_alert])
     db.commit()
 
     yield
@@ -195,6 +206,8 @@ def test_get_dashboard_map_pins_all():
     assert res.status_code == 200
     body = res.json()
     assert body["status"] is True
+    assert body["total_rtu_count"] == 2
+    assert body["total_alerts_count"] == 2
     pins = body["data"]
 
     # Should only return rtu1 and rtu2 (rtu3 has null coordinates)
@@ -204,21 +217,25 @@ def test_get_dashboard_map_pins_all():
     assert 2 in rtu_ids
     assert 3 not in rtu_ids
 
-    # RTU 1 should be Healthy
+    # RTU 1 should be Healthy (station 10 has 2 active RTUs: rtu1 + unmapped rtu3)
     p1 = next(p for p in pins if p["rtu_id"] == 1)
     assert p1["status"] == "Healthy"
     assert p1["station_code"] == "LKO"
     assert p1["lat"] == 26.8393
     assert p1["lng"] == 80.9231
     assert p1["active_alerts_count"] == 0
+    assert p1["total_alerts_count"] == 0
+    assert p1["total_rtu_count"] == 2
 
-    # RTU 2 should be Failure
+    # RTU 2 should be Failure (1 active alert, 2 total alerts including Cleared)
     p2 = next(p for p in pins if p["rtu_id"] == 2)
     assert p2["status"] == "Failure"
     assert p2["station_code"] == "BSLS"
     assert p2["lat"] == 21.0455
     assert p2["lng"] == 75.8011
     assert p2["active_alerts_count"] == 1
+    assert p2["total_alerts_count"] == 2
+    assert p2["total_rtu_count"] == 1
     assert p2["failure_alerts_count"] == 1
 
 
@@ -233,20 +250,30 @@ def test_get_dashboard_map_pins_filter_by_station():
     """Filter map pins by station_id."""
     res = client.get("/api/dashboard/map-pins?station_id=10")
     assert res.status_code == 200
-    pins = res.json()["data"]
+    body = res.json()
+    assert body["total_rtu_count"] == 1
+    assert body["total_alerts_count"] == 0
+    pins = body["data"]
     assert len(pins) == 1
     assert pins[0]["rtu_id"] == 1
     assert pins[0]["station_id"] == 10
+    assert pins[0]["total_rtu_count"] == 2
+    assert pins[0]["total_alerts_count"] == 0
 
 
 def test_get_dashboard_map_pins_filter_by_division():
     """Filter map pins by division_id."""
     res = client.get("/api/dashboard/map-pins?division_id=2")
     assert res.status_code == 200
-    pins = res.json()["data"]
+    body = res.json()
+    assert body["total_rtu_count"] == 1
+    assert body["total_alerts_count"] == 2
+    pins = body["data"]
     assert len(pins) == 1
     assert pins[0]["rtu_id"] == 2
     assert pins[0]["division_code"] == "BSL"
+    assert pins[0]["total_rtu_count"] == 1
+    assert pins[0]["total_alerts_count"] == 2
 
 
 def test_telemetry_live_filter_by_rtu_id():
