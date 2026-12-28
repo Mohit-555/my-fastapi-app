@@ -1674,6 +1674,19 @@ def get_dashboard_map_pins(
 
     rtus = rtu_query.order_by(RTU.id.asc()).all()
 
+    station_ids = list({r.station_id for r in rtus if r.station_id is not None})
+    station_rtu_counts = {}
+    if station_ids:
+        rows = (
+            db.query(RTU.station_id, func.count(RTU.id))
+            .filter(RTU.station_id.in_(station_ids), RTU.is_active == True)
+            .group_by(RTU.station_id)
+            .all()
+        )
+        station_rtu_counts = {sid: int(cnt) for sid, cnt in rows}
+
+    active_statuses = {"Active", "Pending", "TRIGGERED", "ACKNOWLEDGED"}
+
     pins = []
     for rtu in rtus:
         # Find gateways linked to this RTU
@@ -1687,21 +1700,20 @@ def get_dashboard_map_pins(
         asset_ids = [a.id for a in linked_assets]
         asset_codes = [a.asset_number_code for a in linked_assets if a.asset_number_code]
 
-        # Determine Health Status (Red, Yellow, Green)
-        # Check active alerts for the station + linked assets/gateways
-        alert_filters = [
-            AlertEvent.station_id == rtu.station_id,
-            AlertEvent.alert_status.in_(["Active", "Pending", "TRIGGERED", "ACKNOWLEDGED"]),
-        ]
+        # Determine Health Status (Red, Yellow, Green) and total alert count
+        # Check alerts for the station + linked assets/gateways
+        base_alert_filters = [AlertEvent.station_id == rtu.station_id]
         if asset_ids or asset_codes:
             asset_conditions = []
             if asset_ids:
                 asset_conditions.append(AlertEvent.asset_id.in_(asset_ids))
             if asset_codes:
                 asset_conditions.append(AlertEvent.asset_no.in_(asset_codes))
-            alert_filters.append(or_(*asset_conditions))
+            base_alert_filters.append(or_(*asset_conditions))
 
-        active_alerts = db.query(AlertEvent).filter(*alert_filters).all()
+        all_alerts = db.query(AlertEvent).filter(*base_alert_filters).all()
+        total_alerts_count = len(all_alerts)
+        active_alerts = [a for a in all_alerts if a.alert_status in active_statuses]
 
         status = "Healthy"
         failure_count = sum(1 for a in active_alerts if a.alert_type == "Failure")
@@ -1737,6 +1749,8 @@ def get_dashboard_map_pins(
             "longitude": rtu.longitude,
             "status": status,
             "active_alerts_count": len(active_alerts),
+            "total_alerts_count": total_alerts_count,
+            "total_rtu_count": station_rtu_counts.get(rtu.station_id, 1),
             "failure_alerts_count": failure_count,
             "predictive_alerts_count": predictive_count,
             "master_cards_count": len(gateways),
@@ -1746,6 +1760,8 @@ def get_dashboard_map_pins(
     return {
         "status": True,
         "message": "Map pins fetched successfully",
+        "total_rtu_count": len(pins),
+        "total_alerts_count": sum(p["total_alerts_count"] for p in pins),
         "data": pins
     }
 
