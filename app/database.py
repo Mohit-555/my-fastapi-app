@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     # optional JSON renaming a kind in the topic, e.g. {"fixed": "parameters/fixed"}
     MQTT_KIND_NAMES: Dict[str, str] = {}
     # optional static MQTT topics without placeholders mapped to a kind, e.g. {"JARS/RDPMS/JARS": "fixed"}
-    MQTT_STATIC_TOPICS: Dict[str, str] = {"JARS/RDPMS/JARS": "fixed"}
+    MQTT_STATIC_TOPICS: Dict[str, str] = {"JARS/RDPMS/JARS": "fixed", "JARS/STM32": "fixed"}
     MQTT_QOS: int = 1
     # shared-subscription group; only needed with more than one backend instance
     MQTT_SHARED_GROUP: str = ""

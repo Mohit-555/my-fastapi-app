@@ -40,7 +40,8 @@ catch-all, so the broker policy only needs to allow those filters. Anything
 that does not match is never delivered.
 
 The message body is the exact JSON the HTTP endpoint accepts (a bare object or
-a one-element array). Example (default layout):
+a one-element array). Only the first object of an array is processed, so send one
+gateway per message. Several readings go inside `parameters`. Example (default layout):
 
 ```
 mosquitto_pub -h BROKER -p 8883 --cafile ca.pem -u gw01 -P '...' -q 1 \
@@ -50,6 +51,22 @@ mosquitto_pub -h BROKER -p 8883 --cafile ca.pem -u gw01 -P '...' -q 1 \
 
 Publish with **QoS 1**. The `stngw_id` inside the body must equal the one in the
 topic, otherwise the message is dropped.
+
+### Static topics
+
+Gateways that publish to a fixed topic name are listed one by one, each mapped to
+a kind. Wildcards are not supported here.
+
+```
+MQTT_STATIC_TOPICS={"JARS/RDPMS/JARS":"fixed","JARS/STM32":"fixed"}
+```
+
+This is also the default. A value in `.env` replaces the whole list. The gateway
+is taken from `stngw_id` in the message body. Restart the backend and the ingest
+worker after a change.
+
+The SIP diagrams are fed by a separate service with its own topic list. A new
+topic that should appear there has to be added to that service as well.
 
 ## Status (admin panel)
 
@@ -82,6 +99,12 @@ and/or TLS client cert/key. With `MQTT_ENABLED=false` (default) nothing connects
   failures, unknown topics, ID mismatch, unmapped gateway (same condition that
   returns HTTP 400 today), oversized payloads (`MQTT_MAX_PAYLOAD_BYTES`).
   Counts are in Prometheus as `mqtt_messages_total{kind,status}`.
+- **With `QUEUE_ENABLED=true`, `ok` only means queued.** Saving happens in the
+  ingest worker. Messages it cannot save (unmapped gateway, or a database error
+  after the retries) go to the Redis stream `rdpms:ingest:dlq`.
+- **The `telemetry` table needs the unique constraint**
+  `uq_telemetry_gateway_para_prt_prv`. Without it every save fails. Check it with
+  `\d telemetry` after restoring a database.
 - **Single instance.** The app currently runs one uvicorn process, so there is
   one subscriber. If you ever run several, set `MQTT_SHARED_GROUP` (needs a
   broker with shared-subscription support) so each message is handled once, and
